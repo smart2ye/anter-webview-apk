@@ -90,6 +90,9 @@ class MainActivity : AppCompatActivity() {
         // جسر تنزيل الصور إلى Download/ANTER/
         webView.addJavascriptInterface(DownloadBridge(this), "AnterDownload")
 
+        // جسر التحكم في إشعارات الخلفية
+        webView.addJavascriptInterface(NotificationBridge(this), "AnterNotifications")
+
         requestBasePermissions()
         configureWebView()
 
@@ -108,7 +111,9 @@ class MainActivity : AppCompatActivity() {
         val startUrl = intent?.data?.takeIf { it.host == "anter-1.onrender.com" }?.toString()
             ?: DEFAULT_START_URL
         webView.loadUrl(startUrl)
-        startNotifService()
+        if (NotificationBridge.isEnabled(this)) {
+            startNotifService()
+        }
         webView.postDelayed({ checkForUpdates() }, 3000)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
