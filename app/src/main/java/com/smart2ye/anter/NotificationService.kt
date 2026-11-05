@@ -89,7 +89,7 @@ class NotificationService : Service() {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "ANTERApp/1.0.11")
+                setRequestProperty("User-Agent", "ANTERApp/" + BuildConfig.VERSION_NAME)
                 if (cookie.isNotEmpty()) setRequestProperty("Cookie", cookie)
                 connectTimeout = 10_000
                 readTimeout = 10_000
