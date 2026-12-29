@@ -117,18 +117,6 @@ jobs:
           print("Release signing configured without printing secret values.")
           PY
 
-          # The previous ANTER WebView release used versionCode 18.
-          # Native APK must use a higher code to install as an in-place update.
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          p = Path("app.json")
-          data = json.loads(p.read_text())
-          android = data.setdefault("expo", {}).setdefault("android", {})
-          android["versionCode"] = max(int(android.get("versionCode", 1)), 19)
-          p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
-          print("Android versionCode set to", android["versionCode"])
-          PY
 
       - name: Build signed release APK
         working-directory: anter-native/android
