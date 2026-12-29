@@ -50,6 +50,20 @@ jobs:
         working-directory: anter-native
         run: npm install --no-audit --no-fund
 
+      - name: Set update-compatible Android version code
+        working-directory: anter-native
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("app.json")
+          data = json.loads(p.read_text())
+          android = data.setdefault("expo", {}).setdefault("android", {})
+          android["versionCode"] = max(int(android.get("versionCode", 1)), 19)
+          p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\\n")
+          print("Android versionCode set to", android["versionCode"])
+          PY
+
       - name: Generate Android project
         working-directory: anter-native
         run: CI=1 npx expo prebuild --platform android --no-install
