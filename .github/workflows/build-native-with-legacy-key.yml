@@ -60,7 +60,7 @@ jobs:
           data = json.loads(p.read_text())
           android = data.setdefault("expo", {}).setdefault("android", {})
           android["versionCode"] = max(int(android.get("versionCode", 1)), 19)
-          p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\\n")
+          p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
           print("Android versionCode set to", android["versionCode"])
           PY
 
@@ -107,7 +107,7 @@ jobs:
               }"""
           if "signingConfigs.release" in s:
               raise SystemExit("Release signing appears already configured; refusing to patch blindly")
-          s, n = re.subn(r"(signingConfigs\s*\{)", r"\1\n            " + block, s, count=1)
+          s, n = re.subn(r"(signingConfigs\s*\{)", lambda m: m.group(1) + "\n            " + block, s, count=1)
           if n != 1:
               raise SystemExit("Could not safely locate signingConfigs block in generated Gradle file")
           s, n = re.subn(r"(release\s*\{(?:(?!\n\s*\}).)*?)signingConfig\s+signingConfigs\.debug", r"\1signingConfig signingConfigs.release", s, count=1, flags=re.S)
