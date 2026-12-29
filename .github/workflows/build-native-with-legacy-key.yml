@@ -93,10 +93,10 @@ jobs:
               }"""
           if "signingConfigs.release" in s:
               raise SystemExit("Release signing appears already configured; refusing to patch blindly")
-          s, n = re.subn(r"(signingConfigs\\s*\\{)", r"\\1\n            " + block, s, count=1)
+          s, n = re.subn(r"(signingConfigs\s*\{)", r"\1\n            " + block, s, count=1)
           if n != 1:
               raise SystemExit("Could not safely locate signingConfigs block in generated Gradle file")
-          s, n = re.subn(r"(release\\s*\\{(?:(?!\\n\\s*\\}).)*?)signingConfig\\s+signingConfigs\\.debug", r"\\1signingConfig signingConfigs.release", s, count=1, flags=re.S)
+          s, n = re.subn(r"(release\s*\{(?:(?!\n\s*\}).)*?)signingConfig\s+signingConfigs\.debug", r"\1signingConfig signingConfigs.release", s, count=1, flags=re.S)
           if n != 1:
               raise SystemExit("Could not safely switch release build type to the release signing config")
           p.write_text(s)
