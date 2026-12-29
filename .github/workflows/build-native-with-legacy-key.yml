@@ -1,0 +1,155 @@
+name: Build ANTER Native with legacy signing key
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-native:
+    name: Build and verify ANTER Native APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout signing repository
+        uses: actions/checkout@v4
+
+      - name: Checkout ANTER Native source
+        uses: actions/checkout@v4
+        with:
+          repository: smart2ye/anter-android-native
+          ref: main
+          path: anter-native
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.13"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Prepare official ANTER app icon
+        working-directory: anter-native
+        run: |
+          mkdir -p assets
+          curl -fL --retry 3 --retry-delay 2 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEiuYB5Zn-oRO8WXApU-HmcRI1MM0CxL3hMhlGo0u6Xm_yczOrfbZ0xmxRAG5Bs_vsYnM9CmCbfia_hSnGJLw3FFZQPgYXfnq4vGQYaSej9ew9nb0qaIvFgiWjYVVNGGukv-NAlmENBxz9zCBL9QM_zqSNSnPlK5X0FOHZLpaIO5lBYmS9RBO87XHF8TTGA/s1600-rw/logo-512.png' -o /tmp/anter-icon-source
+          python3 -m pip install --user --disable-pip-version-check Pillow
+          python3 - <<'PY'
+          from PIL import Image
+          im = Image.open("/tmp/anter-icon-source").convert("RGBA")
+          im.save("assets/anter-icon.png", format="PNG", optimize=True)
+          print("Prepared ANTER icon:", im.size)
+          PY
+
+      - name: Install JavaScript dependencies
+        working-directory: anter-native
+        run: npm install --no-audit --no-fund
+
+      - name: Generate Android project
+        working-directory: anter-native
+        run: CI=1 npx expo prebuild --platform android --no-install
+
+      - name: Configure legacy release signing
+        working-directory: anter-native
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Required signing secret is missing: $name"
+              exit 1
+            fi
+          done
+
+          mkdir -p "$RUNNER_TEMP/anter-signing"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/anter-signing/anter-release.jks"
+          test -s "$RUNNER_TEMP/anter-signing/anter-release.jks"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/anter-signing/anter-release.jks" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("android/app/build.gradle")
+          if not p.exists():
+              raise SystemExit("Generated android/app/build.gradle was not found")
+          s = p.read_text()
+          block = """release {
+                  storeFile file(System.getenv("KEYSTORE_PATH"))
+                  storePassword System.getenv("KEYSTORE_PASSWORD")
+                  keyAlias System.getenv("KEY_ALIAS")
+                  keyPassword System.getenv("KEY_PASSWORD")
+              }"""
+          if "signingConfigs.release" in s:
+              raise SystemExit("Release signing appears already configured; refusing to patch blindly")
+          s, n = re.subn(r"(signingConfigs\\s*\\{)", r"\\1\n            " + block, s, count=1)
+          if n != 1:
+              raise SystemExit("Could not safely locate signingConfigs block in generated Gradle file")
+          s, n = re.subn(r"(release\\s*\\{(?:(?!\\n\\s*\\}).)*?)signingConfig\\s+signingConfigs\\.debug", r"\\1signingConfig signingConfigs.release", s, count=1, flags=re.S)
+          if n != 1:
+              raise SystemExit("Could not safely switch release build type to the release signing config")
+          p.write_text(s)
+          print("Release signing configured without printing secret values.")
+          PY
+
+          # The previous ANTER WebView release used versionCode 18.
+          # Native APK must use a higher code to install as an in-place update.
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("app.json")
+          data = json.loads(p.read_text())
+          android = data.setdefault("expo", {}).setdefault("android", {})
+          android["versionCode"] = max(int(android.get("versionCode", 1)), 19)
+          p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+          print("Android versionCode set to", android["versionCode"])
+          PY
+
+      - name: Build signed release APK
+        working-directory: anter-native/android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=2 -PreactNativeArchitectures=armeabi-v7a,arm64-v8a assembleRelease
+
+      - name: Verify APK signature matches legacy ANTER
+        working-directory: anter-native
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          VERIFY_OUTPUT="$("$APKSIGNER" verify --print-certs "$APK" 2>&1)"
+          printf '%s\n' "$VERIFY_OUTPUT"
+          ACTUAL="$(printf '%s\n' "$VERIFY_OUTPUT" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print tolower($2); exit}')"
+          EXPECTED="7f385e94d1679f824c937dd0633e11b70dbde41264533a1aefda118b9cca8f07"
+          if [ -z "$ACTUAL" ]; then
+            echo "::error::Could not read APK signer SHA-256 digest"
+            exit 1
+          fi
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::Signing certificate does not match the previous ANTER APK"
+            echo "Expected: $EXPECTED"
+            echo "Actual:   $ACTUAL"
+            exit 1
+          fi
+          echo "Verified: APK uses the same signing certificate as the legacy ANTER APK."
+
+      - name: Upload verified APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ANTER-Native-signed-compatible-APK
+          path: anter-native/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
