@@ -135,7 +135,7 @@ jobs:
           test -x "$APKSIGNER"
           VERIFY_OUTPUT="$("$APKSIGNER" verify --print-certs "$APK" 2>&1)"
           printf '%s\n' "$VERIFY_OUTPUT"
-          ACTUAL="$(printf '%s\n' "$VERIFY_OUTPUT" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print tolower($2); exit}')"
+          ACTUAL="$(printf '%s\n' "$VERIFY_OUTPUT" | grep -i 'certificate SHA-256 digest:' | head -n 1 | awk -F': ' '{print tolower($NF)}')"
           EXPECTED="7f385e94d1679f824c937dd0633e11b70dbde41264533a1aefda118b9cca8f07"
           if [ -z "$ACTUAL" ]; then
             echo "::error::Could not read APK signer SHA-256 digest"
