@@ -20,7 +20,7 @@ jobs:
         with:
           repository: smart2ye/anter-android-native
           ref: main
-          token: ${{ secrets.ANTER_NATIVE_READ_TOKEN }}
+          token: ${{ secrets.ANTER_NATIVE_READ_TOKE }}
           path: anter-native
 
       - name: Set up Node.js
